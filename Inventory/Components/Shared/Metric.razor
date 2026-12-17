@@ -1,0 +1,14 @@
+<button class="metric @Tone @(Active ? "chosen" : "")" @onclick="OnSelect" aria-pressed="@Active">
+    <span>@Label</span>
+    <strong>@Value.ToString("N0", CultureInfo.GetCultureInfo("ru-RU"))@if (Unit) { <small> шт.</small> }</strong>
+    <img alt="" src="@($"art/{Tone}.svg")" />
+</button>
+
+@code {
+    [Parameter] public string Tone { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public long Value { get; set; }
+    [Parameter] public bool Unit { get; set; }
+    [Parameter] public bool Active { get; set; }
+    [Parameter] public EventCallback OnSelect { get; set; }
+}

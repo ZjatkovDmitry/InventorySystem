@@ -1,0 +1,27 @@
+@if (Total > 0)
+{
+    <div class="pager">
+        <span>@((Current - 1) * Size + 1)–@Math.Min(Current * Size, Total) из @Total</span>
+        @if (Pages > 1)
+        {
+            <div class="pages">
+                <button disabled="@(Current == 1)" aria-label="Предыдущая страница" @onclick="() => Go(Current - 1)"><Icon Name="left" Size="17" /></button>
+                @foreach (int number in Enumerable.Range(Start, Math.Min(Pages, 5)))
+                {
+                    <button class="@(Current == number ? "current" : "")" @onclick="() => Go(number)">@number</button>
+                }
+                <button disabled="@(Current == Pages)" aria-label="Следующая страница" @onclick="() => Go(Current + 1)"><Icon Name="right" Size="17" /></button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Total { get; set; }
+    [Parameter] public int Size { get; set; }
+    [Parameter] public int Current { get; set; }
+    [Parameter] public EventCallback<int> CurrentChanged { get; set; }
+    private int Pages => (Total + Size - 1) / Size;
+    private int Start => Math.Clamp(Current - 2, 1, Math.Max(1, Pages - 4));
+    private Task Go(int page) => CurrentChanged.InvokeAsync(page);
+}

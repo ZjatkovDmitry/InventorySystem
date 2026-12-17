@@ -1,0 +1,119 @@
+@implements IDisposable
+@inject IInventoryService Warehouse
+
+
+<PageTitle>@Title · Складно</PageTitle>
+
+<header class="app-header">
+    <div class="wrap topbar">
+        <a class="brand" href="/"><img src="logo.svg" width="36" height="38" alt="" />Складно</a>
+        <nav aria-label="Разделы склада">
+            <NavLink href="/" Match="NavLinkMatch.All"><Icon Name="box" />Запасы</NavLink>
+            <NavLink href="/supplies"><Icon Name="truck" />Поставки</NavLink>
+            <NavLink href="/history"><Icon Name="history" />История операций</NavLink>
+        </nav>
+        <div class="account">
+            <span class="online"><i></i>Онлайн</span>
+            <button type="button" class="icon-btn bell" aria-label="Уведомления о запасах" title="Уведомления о запасах"
+                    @onclick="() => Open(new(DialogKind.Alerts))">
+                <Icon Name="bell" Size="23" />
+                @if (data.Alerts.Any()) { <span>@data.Alerts.Count()</span> }
+            </button>
+        </div>
+    </div>
+</header>
+
+<main class="wrap">
+    <div class="title-row">
+        <h1>@Title</h1>
+        <div class="actions">
+            @if (Section != WarehouseSection.Supplies)
+            {
+                <button class="btn" disabled="@(data.Products.Count == 0)" @onclick="() => Open(new(DialogKind.WriteOff))">
+                    <Icon Name="out" Size="18" />Списать
+                </button>
+            }
+            <button class="btn @(Section == WarehouseSection.Catalog ? "" : "primary")" disabled="@(data.Products.Count == 0)" @onclick="() => Open(new(DialogKind.Receive))">
+                <Icon Name="in" Size="18" />Принять поставку
+            </button>
+            @if (Section == WarehouseSection.Catalog || data.Products.Count == 0)
+            {
+                <button class="btn primary" @onclick="() => Open(new(DialogKind.Add))">
+                    <Icon Name="plus" />Добавить товар
+                </button>
+            }
+        </div>
+    </div>
+    @if (Section == WarehouseSection.Catalog)
+    {
+        <Catalog @key="catalogVersion" Data="data" OnOpen="Open" />
+    }
+    else
+    {
+        <OperationLog Data="data" SuppliesOnly="@(Section == WarehouseSection.Supplies)" />
+    }
+</main>
+
+@if (dialog is not null)
+{
+    <StockDialog @key="dialog" Request="dialog" Data="data" OnOpen="Open" OnClose="Close" />
+}
+@if (toast is not null)
+{
+    <div class="toast" role="status"><Icon Name="check" />@toast</div>
+}
+
+@code {
+    private InventorySnapshot data = new([], []);
+    private DialogRequest? dialog;
+    private string? toast;
+    [Parameter] public WarehouseSection Section { get; set; }
+    private int catalogVersion;
+    private CancellationTokenSource? dismissToast;
+    private string Title => Section switch
+    {
+        WarehouseSection.Supplies => "Поставки",
+        WarehouseSection.History => "История операций",
+        _ => "Запасы на складе"
+    };
+
+    protected override void OnInitialized()
+    {
+        Warehouse.Changed += Refresh;
+        data = Warehouse.GetSnapshot();
+    }
+
+    private void Refresh() => _ = InvokeAsync(() =>
+    {
+        data = Warehouse.GetSnapshot();
+        StateHasChanged();
+    });
+
+    private void Open(DialogRequest request) => dialog = request;
+
+    private async Task Close(string? message)
+    {
+        if (message is not null && dialog?.Kind == DialogKind.Add) catalogVersion++;
+        dialog = null;
+        if (message is null) return;
+
+        dismissToast?.Cancel();
+        dismissToast?.Dispose();
+        dismissToast = new();
+        toast = message;
+        try
+        {
+            await Task.Delay(2600, dismissToast.Token);
+            toast = null;
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public void Dispose()
+    {
+        Warehouse.Changed -= Refresh;
+        dismissToast?.Cancel();
+        dismissToast?.Dispose();
+    }
+}
+

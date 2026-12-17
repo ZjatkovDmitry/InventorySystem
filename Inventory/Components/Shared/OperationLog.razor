@@ -1,0 +1,71 @@
+@{
+    var results = Filtered().ToList();
+    int current = Math.Clamp(page, 1, Math.Max(1, (results.Count + PageSize - 1) / PageSize));
+}
+<section class="panel records">
+    <div class="toolbar">
+        <label class="search">
+            <Icon Name="search" />
+            <input type="search" aria-label="Поиск по журналу" placeholder="Поиск по товару, артикулу или поставщику" @bind="query" @bind:event="oninput" @bind:after="FirstPage" />
+        </label>
+        <label class="pick">
+            <select aria-label="Фильтр журнала" @bind="filter" @bind:after="FirstPage">
+                <option value="">@(SuppliesOnly ? "Все поставщики" : "Все операции")</option>
+                @foreach (var entry in Entries.Select(FilterKey).Distinct().OrderBy(x => x))
+                {
+                    <option value="@entry">@entry</option>
+                }
+            </select>
+            <Icon Name="down" Size="16" />
+        </label>
+    </div>
+    @if (results.Count == 0)
+    {
+        <div class="empty">
+            <Icon Name="history" Size="34" />
+            <h2>Нет записей</h2>
+            @if (filter != "" || query != "")
+            {
+                <button class="btn" @onclick="() => { query = filter = string.Empty; FirstPage(); }">Сбросить фильтры</button>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="log-row table-header">
+            <span>Дата и время</span><span>Товар</span>
+            <span>@(SuppliesOnly ? "№ поставки" : "Операция")</span>
+            <span>@(SuppliesOnly ? "Поставщик" : "Основание")</span><span>Изменение</span><span>Остаток</span>
+        </div>
+        @foreach (var op in results.Skip((current - 1) * PageSize).Take(PageSize))
+        {
+            <div class="log-row item" @key="op.Number">
+                <span class="time">@op.Date.ToLocalTime().ToString("dd.MM.yyyy, HH:mm")</span>
+                <span class="name-cell">
+                    <ProductImage Icon="op.Product.Icon" />
+                    <span>@op.Product.Name<small>@op.Product.Sku</small></span>
+                </span>
+                <span class="kind">@(SuppliesOnly ? $"П-{op.Number:0000}" : Display.OperationName(op))</span>
+                <span class="note">@op.Description()</span>
+                <strong class="delta @(op is WriteOff ? "negative" : "")">@Display.Signed(op) шт.</strong>
+                <span class="balance">@op.Product.Quantity шт.</span>
+            </div>
+        }
+    }
+    <Pager Total="results.Count" Size="PageSize" Current="current" CurrentChanged="value => page = value" />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public InventorySnapshot Data { get; set; } = default!;
+    [Parameter] public bool SuppliesOnly { get; set; }
+    private const int PageSize = 10;
+    private int page = 1;
+    private string query = "", filter = "";
+    private void FirstPage() => page = 1;
+    private IEnumerable<StockOperation> Entries => Data.Operations.Where(x => !SuppliesOnly || x is Supply);
+    private string FilterKey(StockOperation op) => SuppliesOnly ? op.Description() : Display.OperationName(op);
+
+    private IEnumerable<StockOperation> Filtered() => Entries.Where(x =>
+        (filter == "" || FilterKey(x) == filter) &&
+        (Display.Matches(x.Product, query) || x.Description().Contains(query.Trim(), StringComparison.OrdinalIgnoreCase)));
+}

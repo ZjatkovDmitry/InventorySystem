@@ -1,0 +1,285 @@
+@inject IInventoryService Warehouse
+@inject IJSRuntime JS
+
+<dialog @ref="modal" aria-labelledby="modal-heading" @onclose="Cancel">
+    <div class="dialog-heading">
+        <h2 id="modal-heading">@Heading</h2>
+        <button class="icon-btn" type="button" aria-label="Закрыть" @onclick="Cancel"><Icon Name="close" Size="22" /></button>
+    </div>
+    @if (Kind == DialogKind.Alerts)
+    {
+        <div class="dialog-body">
+            @if (!Data.Alerts.Any())
+            {
+                <p>Нет товаров с низким или нулевым остатком.</p>
+            }
+            else
+            {
+                <p class="hint">Остаток этих товаров достиг минимума или опустился ниже. Выберите товар, чтобы принять поставку.</p>
+                @foreach (var p in Data.Alerts.OrderBy(p => p.Quantity))
+                {
+                    <button class="alert-item" @onclick="() => OnOpen.InvokeAsync(new(DialogKind.Receive, p))">
+                        <ProductImage Icon="p.Icon" />
+                        <span>@p.Name<small class="@p.Level">@p.Quantity шт. · минимум @p.Minimum шт.</small></span>
+                        <Icon Name="right" Size="17" />
+                    </button>
+                }
+            }
+        </div>
+    }
+    else if (Request.Item is not null && Selected is null)
+    {
+        <div class="dialog-body">Товар удалён в другом окне.</div>
+    }
+    else if (Kind == DialogKind.Details && Selected is { } item)
+    {
+        <div class="dialog-body">
+            <div class="detail">
+                <ProductImage Icon="item.Icon" />
+                <div><h3>@item.Name</h3><span class="hint">@item.Sku · @item.Category</span></div>
+            </div>
+            <div class="balance-strip">
+                <span>Остаток <b>@item.Quantity шт.</b></span>
+                <span>Мин. запас <b>@item.Minimum шт.</b></span>
+                <span class="status @item.Level"><i></i>@Display.Status(item.Level)</span>
+            </div>
+            <h3>Последние операции</h3>
+            @if (!Data.Operations.Any(x => x.Product.Id == item.Id)) { <p class="hint">Операций пока нет.</p> }
+            @foreach (var op in Data.Operations.Where(x => x.Product.Id == item.Id).Take(4))
+            {
+                <div class="alert-item">
+                    <span>@Display.OperationName(op)<small>@op.Date.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") · @op.Description()</small></span>
+                    <strong class="delta @(op is WriteOff ? "negative" : "")">@Display.Signed(op) шт.</strong>
+                </div>
+            }
+        </div>
+        <div class="dialog-footer">
+            <button type="button" class="icon-btn" title="Редактировать" aria-label="Редактировать" @onclick="() => Change(DialogKind.Edit)"><Icon Name="edit" /></button>
+            <button type="button" class="icon-btn danger-text" title="Удалить" aria-label="Удалить" @onclick="() => Change(DialogKind.Delete)"><Icon Name="trash" /></button>
+            <span class="spacer"></span>
+            <button type="button" class="btn" disabled="@(item.Quantity == 0)" @onclick="() => Change(DialogKind.WriteOff)">Списать</button>
+            <button type="button" class="btn primary" @onclick="() => Change(DialogKind.Receive)">Принять поставку</button>
+        </div>
+    }
+    else
+    {
+        <form @onsubmit="Save" @onsubmit:preventDefault>
+            <div class="dialog-body form-body">
+                @if (Kind is DialogKind.Add or DialogKind.Edit)
+                {
+                    <label>Название товара
+                        <input required maxlength="80" placeholder="Например, бумага А4" @bind="name" />
+                    </label>
+                    <div class="fields">
+                        <label>Артикул
+                            <input required maxlength="32" placeholder="A-001" @bind="sku" />
+                        </label>
+                        <label>Категория
+                            <input required list="categories" maxlength="40" placeholder="Выберите или введите" @bind="category" />
+                            <datalist id="categories">
+                                @foreach (var value in Data.Products.Select(x => x.Category).Distinct().OrderBy(x => x))
+                                {
+                                    <option value="@value"></option>
+                                }
+                            </datalist>
+                        </label>
+                    </div>
+                    <div class="fields">
+                        @if (Kind == DialogKind.Add)
+                        {
+                            <label>Остаток, шт.
+                                <input required type="number" min="0" max="@int.MaxValue" @bind="quantity" />
+                            </label>
+                        }
+                        <label>Мин. запас, шт.
+                            <input required type="number" min="0" max="@int.MaxValue" @bind="minimum" />
+                        </label>
+                    </div>
+                    <span class="hint">Предупреждение появится, когда остаток достигнет минимума.</span>
+                    <label>Значок товара
+                        <span class="icon-choice">
+                            <ProductImage Icon="icon" />
+                            <select @bind="icon">
+                                @foreach (var value in Enum.GetValues<ProductIcon>())
+                                {
+                                    <option value="@value">@Display.IconName(value)</option>
+                                }
+                            </select>
+                        </span>
+                    </label>
+                }
+                else if (Kind == DialogKind.Delete)
+                {
+                    <p>Удалить товар «@Request.Item!.Name»? Все операции с ним останутся в истории.</p>
+                    @if (Selected is { Quantity: > 0 } existing)
+                    {
+                        <div class="error">Перед удалением спишите остаток (@existing.Quantity шт.).</div>
+                    }
+                }
+                else
+                {
+                    <label>Товар
+                        <select required @bind="selectedId" @bind:after="ClearError">
+                            <option value="">Выберите товар</option>
+                            @foreach (var p in Data.Products.OrderBy(p => p.Name))
+                            {
+                                <option value="@p.Id">@p.Name · @p.Sku</option>
+                            }
+                        </select>
+                    </label>
+                    @if (Selected is { } product)
+                    {
+                        <div class="balance-strip">
+                            <span>На складе <b>@product.Quantity шт.</b></span>
+                            <span>Мин. запас <b>@product.Minimum шт.</b></span>
+                            <span class="status @product.Level"><i></i>@Display.Status(product.Level)</span>
+                        </div>
+                    }
+                    <label>Количество, шт.
+                        <input required type="number" min="1" max="@int.MaxValue" placeholder="Введите количество" @bind="quantity" @bind:event="oninput" @bind:after="ClearError" />
+                    </label>
+                    @if (Kind == DialogKind.Receive)
+                    {
+                        <label>Поставщик
+                            <input required maxlength="100" list="suppliers" placeholder="Название поставщика" @bind="description" />
+                            <datalist id="suppliers">
+                                @foreach (var value in Data.Operations.OfType<Supply>().Select(s => s.Supplier).Distinct())
+                                {
+                                    <option value="@value"></option>
+                                }
+                            </datalist>
+                        </label>
+                    }
+                    else
+                    {
+                        <label>Причина списания
+                            <input required maxlength="100" placeholder="Например, выдача сотруднику" @bind="description" />
+                        </label>
+                    }
+                    @if (Selected is { } current && quantity is > 0)
+                    {
+                        long next = (long)current.Quantity + (Kind == DialogKind.Receive ? quantity.Value : -quantity.Value);
+                        <span class="@(next < 0 ? "error" : "hint")">
+                            @(next < 0 ? "Недостаточно товара для списания." : $"После операции на складе останется {next} шт.")
+                        </span>
+                    }
+                }
+                @if (error is not null) { <div class="error" role="alert">@error</div> }
+            </div>
+
+            <div class="dialog-footer">
+                <button type="button" class="btn" @onclick="Cancel">Отмена</button>
+                @if (Kind == DialogKind.Delete && Selected is { Quantity: > 0 })
+                {
+                    <button type="button" class="btn primary" @onclick="() => Change(DialogKind.WriteOff)">Перейти к списанию</button>
+                }
+                else
+                {
+                    <button type="submit" class="btn @(Kind == DialogKind.Delete ? "danger" : "primary")"
+                            disabled="@(saving || (Kind == DialogKind.WriteOff && Selected != null && quantity > Selected.Quantity))">
+                        @SubmitLabel
+                    </button>
+                }
+            </div>
+        </form>
+    }
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public DialogRequest Request { get; set; } = default!;
+    [Parameter, EditorRequired] public InventorySnapshot Data { get; set; } = default!;
+    [Parameter] public EventCallback<DialogRequest> OnOpen { get; set; }
+    [Parameter] public EventCallback<string?> OnClose { get; set; }
+
+    private ElementReference modal;
+    private DialogKind Kind => Request.Kind;
+    private Guid? selectedId;
+    private Product? Selected => Data.Products.FirstOrDefault(x => x.Id == selectedId);
+    private string name = "", sku = "", category = "", description = "";
+    private string? error;
+    private ProductIcon icon;
+    private int? quantity, minimum = 5;
+    private bool saving;
+
+    private string Heading => Kind switch
+    {
+        DialogKind.Add => "Новый товар",
+        DialogKind.Edit => "Редактирование товара",
+        DialogKind.Receive => "Приём поставки",
+        DialogKind.WriteOff => "Списание товара",
+        DialogKind.Delete => "Удаление товара",
+        DialogKind.Details => "Карточка товара",
+        _ => "Уведомления о запасах"
+    };
+
+    private string SubmitLabel => Kind switch
+    {
+        DialogKind.Add => "Добавить товар",
+        DialogKind.Edit => "Сохранить",
+        DialogKind.Receive => "Принять поставку",
+        DialogKind.WriteOff => "Списать",
+        _ => "Удалить"
+    };
+
+    protected override void OnInitialized()
+    {
+        if (Kind == DialogKind.Add) quantity = 0;
+        if (Request.Item is not { } p) return;
+        selectedId = p.Id;
+        name = p.Name;
+        sku = p.Sku;
+        category = p.Category;
+        icon = p.Icon;
+        minimum = p.Minimum;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await JS.InvokeVoidAsync("inventoryDialog.show", modal);
+    }
+
+    private void ClearError() => error = null;
+    private Task Cancel() => OnClose.InvokeAsync(null);
+    private Task Change(DialogKind kind) => OnOpen.InvokeAsync(new(kind, Selected));
+
+    private async Task Save()
+    {
+        if (saving) return;
+        saving = true;
+        try
+        {
+            string message;
+            switch (Kind)
+            {
+                case DialogKind.Add:
+                    Warehouse.Add(name, sku, category, quantity ?? 0, minimum ?? 0, icon);
+                    message = "Товар добавлен";
+                    break;
+                case DialogKind.Edit:
+                    Warehouse.Edit(Request.Item!, name, sku, category, minimum ?? 0, icon);
+                    message = "Изменения сохранены";
+                    break;
+                case DialogKind.Delete:
+                    Warehouse.Delete(Request.Item!);
+                    message = "Товар удалён";
+                    break;
+                case DialogKind.Receive:
+                    Warehouse.Receive(selectedId ?? Guid.Empty, quantity ?? 0, description);
+                    message = "Поставка принята";
+                    break;
+                case DialogKind.WriteOff:
+                    Warehouse.WriteOff(selectedId ?? Guid.Empty, quantity ?? 0, description);
+                    message = "Товар списан";
+                    break;
+                default:
+                    return;
+            }
+            await OnClose.InvokeAsync(message);
+        }
+        catch (InventoryException ex)
+        {
+            error = ex.Message;
+            saving = false;
+        }
+    }
+}

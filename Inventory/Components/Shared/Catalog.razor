@@ -1,0 +1,169 @@
+<section class="summary" aria-label="Сводка по складу">
+    <Metric Tone="violet" Label="Всего товаров" Value="Data.Products.Count" OnSelect="Reset" />
+    <Metric Tone="blue" Label="Общий остаток" Unit="true" Value="Data.Products.Sum(p => (long)p.Quantity)"
+            OnSelect="ShowInStock" Active="@(filter == "InStock")" />
+    <Metric Tone="amber" Label="Низкий запас" Value="Count(StockLevel.Low)"
+            OnSelect="() => Toggle(StockLevel.Low)" Active="@(filter == "Low")" />
+    <Metric Tone="red" Label="Нет в наличии" Value="Count(StockLevel.Empty)"
+            OnSelect="() => Toggle(StockLevel.Empty)" Active="@(filter == "Empty")" />
+</section>
+
+@{
+    var results = Results();
+    int current = Math.Clamp(page, 1, Math.Max(1, (results.Count + PageSize - 1) / PageSize));
+    var items = results.Skip((current - 1) * PageSize).Take(PageSize);
+}
+<section class="panel" aria-label="Каталог товаров">
+    <div class="toolbar">
+        <label class="search">
+            <Icon Name="search" />
+            <input type="search" aria-label="Поиск товаров" placeholder="Поиск по названию или артикулу"
+                   @bind="query" @bind:event="oninput" @bind:after="FirstPage" />
+        </label>
+        <label class="pick">
+            <select aria-label="Категория" @bind="category" @bind:after="FirstPage">
+                <option value="">Все категории</option>
+                @foreach (var value in Categories) { <option value="@value">@value</option> }
+            </select>
+            <Icon Name="down" Size="16" />
+        </label>
+        <label class="pick">
+            <select aria-label="Статус" @bind="filter" @bind:after="FirstPage">
+                <option value="">Все статусы</option>
+                <option value="InStock">С остатком</option>
+                @foreach (var level in Enum.GetValues<StockLevel>())
+                {
+                    <option value="@level">@Display.Status(level)</option>
+                }
+            </select>
+            <Icon Name="down" Size="16" />
+        </label>
+        <div class="switcher" aria-label="Вид каталога">
+            <button class="@(!grid ? "current" : "")" aria-label="Список" title="Список" @onclick="() => grid = false"><Icon Name="list" /></button>
+            <button class="@(grid ? "current" : "")" aria-label="Плитка" title="Плитка" @onclick="() => grid = true"><Icon Name="grid" Size="18" /></button>
+        </div>
+    </div>
+
+    @if (results.Count == 0)
+    {
+        <div class="empty">
+            <Icon Name="box" Size="34" />
+            <h2>@(Data.Products.Count == 0 ? "На складе пока нет товаров" : "Товары не найдены")</h2>
+            @if (Data.Products.Count == 0)
+            {
+                <button class="btn primary" @onclick="() => OnOpen.InvokeAsync(new(DialogKind.Add))">Добавить товар</button>
+            }
+            else
+            {
+                <button class="btn" @onclick="Reset">Сбросить фильтры</button>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="catalog @(grid ? "cards" : "")">
+            <div class="product-row table-header">
+                @foreach (var column in Columns)
+                {
+                    <button @onclick="() => Sort(column)">@column<Icon Name="@(sortBy == column ? descending ? "desc" : "asc" : "sort")" Size="14" /></button>
+                }
+            </div>
+            @foreach (var p in items)
+            {
+                <div class="product-row item" @key="p.Id" @onclick="() => Open(DialogKind.Details, p)">
+                    <button class="name-cell">
+                        <ProductImage Icon="p.Icon" />
+                        <span>@p.Name<small>@p.Sku</small></span>
+                    </button>
+                    <span class="sku">@p.Sku</span>
+                    <span class="category">@p.Category</span>
+                    <span class="quantity">@p.Quantity <span>шт.</span></span>
+                    <span class="minimum"><span>Мин. </span>@p.Minimum шт.</span>
+                    <span class="status @p.Level"><i></i>@Display.Status(p.Level)</span>
+                    <button class="icon-btn more" aria-label="Действия с товаром @p.Name" title="Действия с товаром"
+                            @onclick:stopPropagation @onclick="() => menu = p.Id"><Icon Name="more" /></button>
+                    @if (menu == p.Id)
+                    {
+                        <div class="menu-shade" @onclick:stopPropagation @onclick="() => menu = null"></div>
+                        <div class="menu" @onclick:stopPropagation @onkeydown="HandleKey">
+                            <button @onclick="() => Open(DialogKind.Receive, p)"><Icon Name="in" Size="17" />Принять поставку</button>
+                            <button @onclick="() => Open(DialogKind.WriteOff, p)" disabled="@(p.Quantity == 0)"><Icon Name="out" Size="17" />Списать</button>
+                            <button @onclick="() => Open(DialogKind.Edit, p)"><Icon Name="edit" Size="17" />Редактировать</button>
+                            <button class="danger-text" @onclick="() => Open(DialogKind.Delete, p)"><Icon Name="trash" Size="17" />Удалить</button>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+    <Pager Total="results.Count" Size="PageSize" Current="current" CurrentChanged="value => page = value" />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public InventorySnapshot Data { get; set; } = default!;
+    [Parameter] public EventCallback<DialogRequest> OnOpen { get; set; }
+    private const int PageSize = 8;
+    private static readonly string[] Columns = ["Товар", "Артикул", "Категория", "Остаток", "Мин. запас", "Статус"];
+    private string query = "", category = "", filter = "", sortBy = "";
+    private int page = 1;
+    private bool grid, descending;
+    private Guid? menu;
+
+    private IEnumerable<string> Categories => Data.Products.Select(x => x.Category)
+        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x);
+
+    protected override void OnParametersSet()
+    {
+        if (!Categories.Contains(category)) category = "";
+    }
+
+    private int Count(StockLevel level) => Data.Products.Count(p => p.Level == level);
+    private void FirstPage() => page = 1;
+    private void Reset() { query = category = filter = sortBy = ""; FirstPage(); }
+    private void ShowInStock() => ApplyFilter("InStock");
+    private void Toggle(StockLevel level) => ApplyFilter(level.ToString());
+
+    private void ApplyFilter(string value)
+    {
+        bool clear = value == filter;
+        Reset();
+        if (!clear) filter = value;
+    }
+
+    private void Sort(string column)
+    {
+        descending = sortBy == column && !descending;
+        sortBy = column;
+        FirstPage();
+    }
+
+    private List<Product> Results()
+    {
+        var filtered = Data.Products.Where(p => Display.Matches(p, query) &&
+            (category == "" || p.Category.Equals(category, StringComparison.OrdinalIgnoreCase)) &&
+            (filter == "" || (filter == "InStock" ? p.Quantity > 0 : p.Level.ToString() == filter)));
+
+        if (sortBy == "") return filtered.ToList();
+        object Key(Product p) => sortBy switch
+        {
+            "Артикул" => p.Sku,
+            "Категория" => p.Category,
+            "Остаток" => p.Quantity,
+            "Мин. запас" => p.Minimum,
+            "Статус" => p.Level,
+            _ => p.Name
+        };
+        return (descending ? filtered.OrderByDescending(Key) : filtered.OrderBy(Key)).ToList();
+    }
+
+    private void HandleKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape") menu = null;
+    }
+
+    private Task Open(DialogKind kind, Product product)
+    {
+        menu = null;
+        return OnOpen.InvokeAsync(new(kind, product));
+    }
+}

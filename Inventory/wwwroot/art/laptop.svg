@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs><linearGradient id="ink" x1="0" x2=".65" y1="0" y2="1"><stop offset="0" stop-color="#696e78"/><stop offset="0.5" stop-color="#272935"/><stop offset="1" stop-color="#10131a"/></linearGradient>
+<linearGradient id="rubber" x1="0" x2=".65" y1="0" y2="1"><stop offset="0" stop-color="#303438"/><stop offset="0.5" stop-color="#101215"/><stop offset="1" stop-color="#555861"/></linearGradient>
+<linearGradient id="silver" x1="0" x2=".65" y1="0" y2="1"><stop offset="0" stop-color="#f8f9fd"/><stop offset="0.5" stop-color="#9fa6b1"/><stop offset="1" stop-color="#646a77"/></linearGradient>
+<linearGradient id="glass" x1="0" x2=".65" y1="0" y2="1"><stop offset="0" stop-color="#a4ebff"/><stop offset="0.3333333333333333" stop-color="#5498df"/><stop offset="0.6666666666666666" stop-color="#4752a2"/><stop offset="1" stop-color="#232635"/></linearGradient>
+<linearGradient id="wave" x1="0" x2=".65" y1="0" y2="1"><stop offset="0" stop-color="#ffcee7"/><stop offset="0.5" stop-color="#ac9ded"/><stop offset="1" stop-color="#5755b3"/></linearGradient>
+<linearGradient id="mint" x1="0" x2=".65" y1="0" y2="1"><stop offset="0" stop-color="#c9f3ea"/><stop offset="1" stop-color="#73b9b6"/></linearGradient>
+<filter id="s" x="-.5" y="-2" width="2" height="5"><feGaussianBlur stdDeviation="1.7"/></filter></defs>
+<ellipse cx="32" cy="55" rx="18" ry="2.8" filter="url(#s)" opacity=".15" />
+<rect x="7" y="11" width="50" height="35" rx="2" fill="#191c22"/><rect x="9" y="13" width="46" height="31" fill="url(#wave)"/>
+<path d="M9 34Q24 13 35 26T55 27V44H9Z" fill="url(#wave)"/><path d="M9 39Q21 42 33 32T55 17V44H9Z" fill="#5c519b" opacity=".8"/>
+<path d="M9 44Q31 37 37 38T55 31V44Z" fill="#36315c"/><path d="M7 46H57L63 53Q63 55 59 55H5Q1 55 1 53Z" fill="url(#silver)"/>
+<path d="M10 47H54L57 50H7Z" fill="#5c6371"/><path d="M26 51h12" stroke="#eceff2" stroke-width="2"/>
+</svg>
